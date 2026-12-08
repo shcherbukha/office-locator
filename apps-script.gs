@@ -2,8 +2,28 @@
 // The public GET only returns rounded coordinates and the postcode area: never names.
 const SHEET = 'Responses';
 
+// Works bound to a Sheet (Extensions → Apps Script) or as a standalone project
+// at script.google.com: there it creates "Office locator responses" in your Drive on first use.
+function book_() {
+  const active = SpreadsheetApp.getActiveSpreadsheet();
+  if (active) return active;
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('SHEET_ID');
+  if (id) return SpreadsheetApp.openById(id);
+  const ss = SpreadsheetApp.create('Office locator responses');
+  props.setProperty('SHEET_ID', ss.getId());
+  return ss;
+}
+
+// Run this once from the editor: it creates the sheet and asks for permission.
+function setup() {
+  const ss = book_();
+  sheet_();
+  Logger.log('Responses go to: ' + ss.getUrl());
+}
+
 function sheet_() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = book_();
   let sh = ss.getSheetByName(SHEET);
   if (!sh) {
     sh = ss.insertSheet(SHEET);

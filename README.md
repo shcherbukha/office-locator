@@ -13,12 +13,12 @@ Nobody needs an account to fill it in.
 
 GitHub Pages only serves files, so the answers go to a Google Sheet that you own.
 
-1. Create a new Google Sheet, for example "Office locator responses".
-2. Go to **Extensions → Apps Script**, delete the sample code, and paste in [`apps-script.gs`](apps-script.gs). Save.
-3. Click **Deploy → New deployment**, choose the type **Web app**, and set:
-   - Execute as: **Me**
-   - Who has access: **Anyone**
-4. Click Deploy and authorise it. Copy the **Web app URL** (it ends in `/exec`).
+1. On a computer, open https://script.google.com and click **New project**.
+2. Delete the sample code, paste in [`apps-script.gs`](apps-script.gs), and save.
+3. In the function menu at the top, choose **setup** and click **Run**. Authorise it when asked.
+   This creates the "Office locator responses" sheet in your Google Drive. Its link appears in the log.
+4. Click **Deploy → New deployment**, choose the type **Web app**, and set Execute as **Me** and
+   Who has access **Anyone**. Click Deploy and copy the **Web app URL** (it ends in `/exec`).
 5. Paste that URL into `endpoint` in [`config.js`](config.js) and commit.
 
 Until then the page runs in demo mode, where entries are saved only in your own browser.
