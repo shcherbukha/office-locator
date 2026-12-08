@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Where should our office be?</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<style>
+/* VOICE: practical, friendly, a tool colleagues use in 30 seconds.
+   IDEA: a survey map, with a margin panel acting as the legend and the form.
+   PICTURE: the live map with everyone's postcode pins and the suggested office area.
+   COLOUR and TYPE: sea #bfe3ee, land #fbfbf2, contour brown, route magenta for the office; Overpass.
+   LAYOUT: map fills the screen, and a side panel holds the form and the results; stacked on phones. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#fbfbf2,#0d1c24);--ink:light-dark(#13242e,#e6eef2);--muted:light-dark(#4d6270,#9fb4c0);
+  --sea:light-dark(#bfe3ee,#16323f);--brown:#a8551b;--mag:#d6127e;--line:light-dark(#d9dccb,#24404e);
+  --card:light-dark(#ffffff,#112631)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Overpass,system-ui,sans-serif;overflow-x:clip}
+.app{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);height:100vh}
+aside{overflow-y:auto;padding:28px 24px;border-right:1px solid var(--line);background:var(--bg)}
+h1{font-weight:800;font-size:34px;line-height:1.05;margin:0 0 8px;text-wrap:balance}
+p.lede{color:var(--muted);margin:0 0 20px}
+h2{font-size:20px;font-weight:800;margin:28px 0 10px}
+form{display:grid;gap:12px}
+label{display:grid;gap:4px;font-weight:600;font-size:14px}
+label small{font-weight:400;color:var(--muted)}
+input,select{font:inherit;font-size:16px;padding:10px 12px;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid var(--mag);outline-offset:2px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+button{font:inherit;font-weight:800;min-height:44px;border:0;border-radius:8px;background:var(--ink);color:var(--bg);cursor:pointer;padding:0 18px}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line);font-weight:600}
+button:disabled{opacity:.5;cursor:wait}
+.msg{font-size:14px;min-height:1.5em;margin:0}
+.msg.err{color:#c0392b}.msg.ok{color:light-dark(#1d7a46,#6fd49b)}
+.note{font-size:13px;color:var(--muted)}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.stat dt{font-size:13px;color:var(--muted)}
+.stat dd{margin:0;font-size:24px;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.place{background:var(--card);border:1px solid var(--line);border-left:0;border-radius:10px;padding:12px;margin-bottom:10px;position:relative;overflow:hidden}
+.place::before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:var(--mag)}
+.place b{display:block;font-size:18px}
+.place span{font-size:13px;color:var(--muted)}
+.bars{display:grid;gap:4px;margin-top:10px}
+.bar{display:grid;grid-template-columns:4.5em minmax(0,1fr) 3em;gap:8px;align-items:center;font-size:13px;font-variant-numeric:tabular-nums}
+.bar i{display:block;height:10px;background:var(--brown);border-radius:2px}
+.bar span:last-child{text-align:right}
+#map{height:100%;background:var(--sea)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--muted);margin-top:8px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
+@media(max-width:800px){
+  .app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 60vh auto;height:auto}
+  aside{display:contents}
+  .top{grid-row:1;padding:20px 16px 8px}
+  #map{grid-row:2}
+  .bottom{grid-row:3;padding:8px 16px 32px}
+  h1{font-size:28px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="top">
+      <h1>Where should our office be?</h1>
+      <p class="lede">Add your postcode so we can find the spot that's fairest for everyone's commute. Only your postcode area is shown on the map, never your name or street.</p>
+      <form id="f" novalidate>
+        <div class="row">
+          <label>Postcode<input id="pc" name="postcode" autocomplete="postal-code" required></label>
+          <label>City<input id="city" name="city" autocomplete="address-level2" required></label>
+        </div>
+        <label>Country<input id="country" name="country" autocomplete="country-name" placeholder="e.g. Germany"></label>
+        <label>Your name <small>Optional. Only the organiser sees it, so they can spot duplicates.</small><input id="name" name="name" autocomplete="name"></label>
+        <button id="go" type="submit">Add me to the map</button>
+        <p id="msg" class="msg" role="status" aria-live="polite"></p>
+      </form>
+    </div>
+    <div class="bottom">
+      <h2>Suggested office area</h2>
+      <div id="result"><p class="note">The suggestion shows up once two or more people have added their postcode.</p></div>
+      <div class="legend">
+        <span><i class="dot" style="background:var(--brown)"></i>Colleague (postcode area)</span>
+        <span><i class="dot" style="background:var(--mag)"></i>Best spot and area</span>
+      </div>
+      <p class="note" id="mode"></p>
+    </div>
+  </aside>
+  <div id="map" role="region" aria-label="Map of colleagues and the suggested office area"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="config.js"></script>
+<script>
+{
+const API = (window.OFFICE_CONFIG && window.OFFICE_CONFIG.endpoint) || '';
+const TOLERANCE = (window.OFFICE_CONFIG && window.OFFICE_CONFIG.areaTolerance) || 0.05;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = km => km < 10 ? km.toFixed(1) + ' km' : Math.round(km) + ' km';
+
+const map = L.map('map', {zoomControl: true}).setView([50, 10], 4);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 18, attribution: '&copy; OpenStreetMap contributors'
+}).addTo(map);
+const layer = L.layerGroup().addTo(map);
+
+// ---------- storage ----------
+const LS = 'office-locator-demo';
+async function loadPoints() {
+  if (!API) { try { return JSON.parse(localStorage.getItem(LS) || '[]'); } catch { return []; } }
+  const r = await fetch(API + '?t=' + Date.now());
+  if (!r.ok) throw new Error('Could not load the list (' + r.status + ')');
+  const j = await r.json();
+  return (j.points || []).filter(p => isFinite(p.lat) && isFinite(p.lon));
+}
+async function savePoint(entry) {
+  if (!API) {
+    const all = await loadPoints(); all.push({lat: entry.lat, lon: entry.lon, place: entry.place});
+    try { localStorage.setItem(LS, JSON.stringify(all)); } catch {}
+    return;
+  }
+  // text/plain avoids a CORS preflight, which Apps Script does not answer
+  const r = await fetch(API, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify(entry)});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) throw new Error(j.error || 'Saving failed');
+}
+
+// ---------- geocoding (OpenStreetMap Nominatim) ----------
+async function geocode(pc, city, country) {
+  const q = new URLSearchParams({format: 'jsonv2', limit: '1', addressdetails: '1', postalcode: pc, city});
+  if (country) q.set('country', country);
+  let r = await fetch('https://nominatim.openstreetmap.org/search?' + q);
+  let j = await r.json();
+  if (!j.length) { // fall back to a free-text search
+    const q2 = new URLSearchParams({format: 'jsonv2', limit: '1', addressdetails: '1', q: [pc, city, country].filter(Boolean).join(', ')});
+    r = await fetch('https://nominatim.openstreetmap.org/search?' + q2); j = await r.json();
+  }
+  if (!j.length) return null;
+  const a = j[0].address || {};
+  return {lat: +j[0].lat, lon: +j[0].lon, place: [a.postcode || pc, a.city || a.town || a.village || city].filter(Boolean).join(' ')};
+}
+async function reverse(lat, lon) {
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&lat=${lat}&lon=${lon}`);
+    const j = await r.json(); const a = j.address || {};
+    return [a.suburb || a.neighbourhood || a.quarter || a.city_district, a.city || a.town || a.village].filter(Boolean).join(', ') || j.display_name || '';
+  } catch { return ''; }
+}
+
+// ---------- maths ----------
+const R = 6371, rad = d => d * Math.PI / 180;
+function dist(a, b) {
+  const dLat = rad(b.lat - a.lat), dLon = rad(b.lon - a.lon);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+const avgDist = (c, pts) => pts.reduce((s, p) => s + dist(c, p), 0) / pts.length;
+// Geometric median (Weiszfeld): the point with the lowest average distance to everyone
+function median(pts) {
+  let c = {lat: pts.reduce((s, p) => s + p.lat, 0) / pts.length, lon: pts.reduce((s, p) => s + p.lon, 0) / pts.length};
+  for (let i = 0; i < 500; i++) {
+    let wl = 0, wo = 0, w = 0;
+    for (const p of pts) { const d = Math.max(dist(c, p), 1e-6); wl += p.lat / d; wo += p.lon / d; w += 1 / d; }
+    const n = {lat: wl / w, lon: wo / w};
+    if (dist(c, n) < 0.001) { c = n; break; }
+    c = n;
+  }
+  return c;
+}
+function offset(c, km, bearing) {
+  const d = km / R, b = rad(bearing), la = rad(c.lat), lo = rad(c.lon);
+  const la2 = Math.asin(Math.sin(la) * Math.cos(d) + Math.cos(la) * Math.sin(d) * Math.cos(b));
+  const lo2 = lo + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(la), Math.cos(d) - Math.sin(la) * Math.sin(la2));
+  return {lat: la2 * 180 / Math.PI, lon: lo2 * 180 / Math.PI};
+}
+// The area where the average commute is at most TOLERANCE worse than at the best spot
+function area(c, pts, best) {
+  const limit = best * (1 + TOLERANCE), ring = [];
+  for (let b = 0; b < 360; b += 10) {
+    let lo = 0, hi = Math.max(best, 1);
+    while (avgDist(offset(c, hi, b), pts) < limit && hi < 5000) hi *= 2;
+    for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; avgDist(offset(c, m, b), pts) < limit ? lo = m : hi = m; }
+    const p = offset(c, lo, b); ring.push([p.lat, p.lon]);
+  }
+  return ring;
+}
+
+// ---------- render ----------
+let lastKey = '';
+async function render(points) {
+  layer.clearLayers();
+  for (const p of points) {
+    L.circleMarker([p.lat, p.lon], {radius: 7, color: '#fff', weight: 2, fillColor: '#a8551b', fillOpacity: .9})
+      .bindTooltip(esc(p.place || 'Colleague')).addTo(layer);
+  }
+  const box = $('result');
+  if (points.length < 2) {
+    box.innerHTML = `<p class="note">${points.length ? '1 person has' : 'No one has'} added a postcode yet. The suggestion shows up once two or more have.</p>`;
+    if (points.length) map.setView([points[0].lat, points[0].lon], 10);
+    return;
+  }
+  const c = median(points);
+  const ds = points.map(p => dist(c, p)).sort((a, b) => a - b);
+  const avg = ds.reduce((s, d) => s + d, 0) / ds.length;
+  const med = ds[Math.floor(ds.length / 2)];
+  const ring = area(c, points, avg);
+  L.polygon(ring, {color: '#d6127e', weight: 2, fillColor: '#d6127e', fillOpacity: .15}).addTo(layer);
+  L.circleMarker([c.lat, c.lon], {radius: 9, color: '#fff', weight: 3, fillColor: '#d6127e', fillOpacity: 1})
+    .bindTooltip('Best spot').addTo(layer);
+  const key = points.length + ':' + c.lat.toFixed(4) + ',' + c.lon.toFixed(4);
+  if (key !== lastKey) map.fitBounds(L.latLngBounds(points.map(p => [p.lat, p.lon])).pad(0.15));
+
+  // distance distribution in 5 bands
+  const max = ds[ds.length - 1], step = Math.max(max / 5, 0.5), bins = [0, 0, 0, 0, 0];
+  ds.forEach(d => bins[Math.min(4, Math.floor(d / step))]++);
+  const top = Math.max(...bins);
+  const bars = bins.map((n, i) => `<div class="bar"><span>${i === 4 ? '≥ ' + fmt(step * 4) : '< ' + fmt(step * (i + 1))}</span><i style="width:${top ? n / top * 100 : 0}%"></i><span>${n}</span></div>`).join('');
+
+  box.innerHTML = `
+    <div class="place"><b id="placeName">Finding the area name…</b><span>${c.lat.toFixed(4)}, ${c.lon.toFixed(4)} · <a href="https://www.openstreetmap.org/?mlat=${c.lat.toFixed(5)}&mlon=${c.lon.toFixed(5)}#map=14/${c.lat.toFixed(5)}/${c.lon.toFixed(5)}" target="_blank" rel="noopener">open in OSM</a></span></div>
+    <dl class="stats">
+      <div class="stat"><dt>Average distance</dt><dd>${fmt(avg)}</dd></div>
+      <div class="stat"><dt>Median</dt><dd>${fmt(med)}</dd></div>
+      <div class="stat"><dt>Closest</dt><dd>${fmt(ds[0])}</dd></div>
+      <div class="stat"><dt>Farthest</dt><dd>${fmt(max)}</dd></div>
+    </dl>
+    <p class="note">${points.length} colleagues. Straight-line distances from the best spot. The pink area is anywhere the average distance is at most ${Math.round(TOLERANCE * 100)}% longer than at the best spot.</p>
+    <div class="bars" aria-label="How many people live how far away">${bars}</div>`;
+  if (key !== lastKey) {
+    lastKey = key;
+    const name = await reverse(c.lat, c.lon);
+    const el = $('placeName'); if (el) el.textContent = name || 'Best spot';
+  } else { const el = $('placeName'); if (el) el.textContent = window._lastPlace || 'Best spot'; }
+}
+
+async function refresh() {
+  try { await render(await loadPoints()); }
+  catch (e) { $('msg').className = 'msg err'; $('msg').textContent = e.message; }
+}
+
+$('f').addEventListener('submit', async e => {
+  e.preventDefault();
+  const pc = $('pc').value.trim(), city = $('city').value.trim(), country = $('country').value.trim(), name = $('name').value.trim();
+  const msg = $('msg');
+  if (!pc || !city) { msg.className = 'msg err'; msg.textContent = 'Please fill in your postcode and city.'; return; }
+  $('go').disabled = true; msg.className = 'msg'; msg.textContent = 'Looking up your postcode…';
+  try {
+    const g = await geocode(pc, city, country);
+    if (!g) throw new Error("We couldn't find that postcode. Check it, or add the country.");
+    msg.textContent = 'Saving…';
+    await savePoint({name, postcode: pc, city, country, lat: +g.lat.toFixed(4), lon: +g.lon.toFixed(4), place: g.place});
+    try { localStorage.setItem('office-locator-done', '1'); } catch {}
+    msg.className = 'msg ok'; msg.textContent = 'Thanks! You’re on the map.';
+    $('f').reset();
+    await refresh();
+  } catch (err) { msg.className = 'msg err'; msg.textContent = err.message; }
+  finally { $('go').disabled = false; }
+});
+
+$('mode').textContent = API ? '' : 'Demo mode: entries are only saved in this browser until the organiser connects the shared sheet (see README).';
+refresh();
+setInterval(refresh, 60000);
+// remember the resolved place name so periodic refreshes don't flash it
+new MutationObserver(() => { const el = $('placeName'); if (el && el.textContent && !el.textContent.startsWith('Finding')) window._lastPlace = el.textContent; })
+  .observe($('result'), {subtree: true, childList: true, characterData: true});
+}
+</script>
+</body>
+</html>
